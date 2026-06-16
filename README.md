@@ -1,12 +1,14 @@
 # openarm_teleop
 
 Meta Quest 3 (or any other Vuer-supported XR device) teleoperation for the
-[OpenArm](https://github.com/enactic/openarm) bimanual open-source arm, built the same way
-as this monorepo's Unitree G1 teleop stack (`../teleop/`) but **fully independent of it**:
-no Unitree SDK, no DDS, no shared runtime state. It lives inside `xr_teleoperate` only
-because the XR capture/recording machinery is genuinely shared code (see "What's reused"
-below) -- there is otherwise no coupling between the two projects, and nothing in here is
-ever imported by `../teleop/` or vice versa.
+[OpenArm](https://github.com/enactic/openarm) bimanual open-source arm.
+
+This started life as a sibling project inside
+[unitreerobotics/xr_teleoperate](https://github.com/unitreerobotics/xr_teleoperate) (Unitree's
+G1 teleop stack), built the same way but **fully independent of it**: no Unitree SDK, no DDS,
+no shared runtime state, nothing imported either direction. It's since been extracted into
+this standalone repo. See "What's reused" below for exactly which pieces came from there
+unmodified (XR capture, recording utils) vs. what's new for OpenArm.
 
 Current status: **simulation only** (MuJoCo). No CAN hardware wiring yet -- see "Roadmap".
 
@@ -27,33 +29,38 @@ rewritten against OpenArm's own model and a MuJoCo sim backend instead.
 ## 1. Install
 
 ```bash
-# Use a SEPARATE conda env from xr_teleoperate's "tv" env. Both projects vendor a
-# `televuer` submodule under the same importable package name ("televuer") -- pip-installing
-# both editable into one environment will have the second install silently shadow the first.
+# If you also have unitreerobotics/xr_teleoperate (or anything else vendoring `televuer`)
+# checked out on this machine, use a SEPARATE conda env from its "tv" env -- both vendor a
+# `televuer` submodule under the same importable package name ("televuer"), and
+# pip-installing both editable into one environment will have the second install silently
+# shadow the first.
 #
-# Note the pinocchio version: this is newer than the main project's pin (3.1.0). That's
-# deliberate -- robot_arm_ik.py loads OpenArm's model via RobotWrapper.BuildFromMJCF(),
-# which only exists from pinocchio 3.2.0 onward (the G1 IK code only needs URDF loading,
-# so it doesn't hit this). 3.9.0 is what was actually tested; anything >=3.2,<4 should work.
+# Note the pinocchio version: 3.2.0+ is required (anything >=3.2,<4 should work; 3.9.0 is
+# what was actually tested). robot_arm_ik.py loads OpenArm's model via
+# RobotWrapper.BuildFromMJCF(), which only exists from pinocchio 3.2.0 onward.
 conda create -n openarm-tv python=3.10 pinocchio=3.9.0 numpy=1.26.4 -c conda-forge
 conda activate openarm-tv
 
+git clone https://github.com/kapalikkhanal/openarm_teleop.git
 cd openarm_teleop
 pip install -r requirements.txt
 
-# Submodules (televuer for XR capture, openarm_mujoco/openarm_description for the robot model)
-cd .. && git submodule update --init --depth 1 -- \
-  openarm_teleop/teleop/televuer \
-  openarm_teleop/assets/openarm/openarm_mujoco \
-  openarm_teleop/assets/openarm/openarm_description
-cd openarm_teleop
+# Submodules: televuer (XR capture) + openarm_mujoco/openarm_description (robot model).
+git submodule update --init --depth 1
 
 cd teleop/televuer && pip install -e . && cd ../..
 ```
 
-Then set up the XR HTTPS certs exactly like the main project's README section 1.1 describes
-(`openssl req -x509 ...` inside `teleop/televuer`, or reuse the same `cert.pem`/`key.pem`
-you already generated for the G1 project -- they're not robot-specific).
+Then generate the HTTPS cert/key televuer needs for the XR device to connect over WebRTC
+(or reuse `cert.pem`/`key.pem` from another teleop project on this machine -- they're not
+robot-specific):
+
+```bash
+cd teleop/televuer
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 -keyout key.pem -out cert.pem
+sudo ufw allow 8012   # or your firewall's equivalent
+cd ../..
+```
 
 ## 2. Get started, in order
 
@@ -104,10 +111,16 @@ cd ../  # back to openarm_teleop/teleop/
 python teleop_arm.py --input-mode hand --display-mode pass-through
 ```
 
-Wear the headset, connect to the same Wi-Fi as this machine, open the Vuer URL it prints
-(same flow as the main project's README section 2.2, steps 4-7), align your arms to the
-robot's home pose, then press **r** in the terminal to start, **q** to stop. Add `--record`
-to capture episodes (written to `utils/data/`, no camera frames yet -- see Roadmap).
+Then:
+1. Wear the headset and connect it to the same Wi-Fi as this machine.
+2. In the headset's browser, go to `https://<this-machine's-IP>:8012/?ws=wss://<this-machine's-IP>:8012`
+   (check the IP with `ifconfig`/`ip addr`; you'll likely hit a cert warning since it's
+   self-signed -- click through "Advanced" / "Proceed").
+3. Click **Virtual Reality** on the page that loads, and accept the prompts to start the VR session.
+4. The terminal should print something like `websocket is connected. id:...` once it's linked up.
+5. Align your hands to the arms' current resting pose (visible in the MuJoCo viewer window),
+   then press **r** in the terminal to start, **q** to stop. Add `--record` to capture
+   episodes (written to `utils/data/`, no camera frames yet -- see Roadmap).
 
 ## 3. Roadmap (what's intentionally not done yet)
 
@@ -115,9 +128,9 @@ to capture episodes (written to `utils/data/`, no camera frames yet -- see Roadm
   replacing with a SocketCAN-backed equivalent using
   [openarm_can](https://github.com/enactic/openarm_can). `OpenArm_ArmController`'s public
   API was deliberately kept hardware-agnostic so `teleop_arm.py` shouldn't need to change.
-- **Cameras**: add the `teleimager` submodule back (same URL as `../teleop/teleimager`) and
-  wire up an `ImageClient` in `teleop_arm.py` the same way the original
-  `teleop_hand_and_arm.py` does, once you have head/wrist cameras mounted.
+- **Cameras**: add a `teleimager` submodule (`https://github.com/unitreerobotics/teleimager.git`,
+  same one xr_teleoperate uses) and wire up an `ImageClient` in `teleop_arm.py` the same way
+  xr_teleoperate's `teleop_hand_and_arm.py` does, once you have head/wrist cameras mounted.
 - **v2 hardware / URDF route**: see `assets/openarm/README.md` for why this currently
   targets the v1 MJCF specifically.
 
