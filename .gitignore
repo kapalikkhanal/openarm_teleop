@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.egg-info/
+*.pkl
+*.pem
+*.key
+utils/data/
+episode_*/
+.vscode/
+.idea/
+*.DS_Store

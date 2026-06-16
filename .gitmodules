@@ -1,0 +1,9 @@
+[submodule "teleop/televuer"]
+	path = teleop/televuer
+	url = https://github.com/unitreerobotics/televuer.git
+[submodule "assets/openarm/openarm_description"]
+	path = assets/openarm/openarm_description
+	url = https://github.com/enactic/openarm_description.git
+[submodule "assets/openarm/openarm_mujoco"]
+	path = assets/openarm/openarm_mujoco
+	url = https://github.com/enactic/openarm_mujoco.git
